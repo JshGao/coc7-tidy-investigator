@@ -2,6 +2,7 @@ import { MODULE_ID, TEMPLATES } from "./constants.js";
 import { Coc7TidyInvestigatorSheet } from "./sheets/investigator-sheet.js";
 import { Coc7TidyNpcSheet } from "./sheets/npc-sheet.js";
 import { Coc7TidyContainerSheet } from "./sheets/container-sheet.js";
+import { ensureWeaponSkills, migrateWeaponSkills } from "./services/weapon-skill-link.js";
 
 Hooks.once("init", async () => {
   registerHelpers();
@@ -12,7 +13,38 @@ Hooks.once("init", async () => {
 
 Hooks.once("ready", () => {
   console.log(`${MODULE_ID} | ready`);
+  // 修正旧数据里全角括号 / 缺失战斗属性的武器关联技能（GM、每世界一次）
+  void migrateWeaponSkills();
 });
+
+/**
+ * 向 Tidy 卡添加武器时自动关联技能。
+ * 只处理本模组角色卡（避免影响仍在使用系统默认卡的玩家）；
+ * 系统自带的武器技能关联会先执行，这里负责空白武器 / 系统未关联时的兜底。
+ */
+Hooks.on("createItem", (item, options, userId) => {
+  if (item?.type !== "weapon") return;
+  if (userId && userId !== game.user.id) return;
+  const actor = item.parent;
+  if (!actor || !["character", "npc", "creature"].includes(actor.type)) return;
+  if (!isTidySheetOpen(actor)) return;
+
+  void ensureWeaponSkills(actor, item);
+});
+
+/** 角色是否正打开着本模组的调查员卡或生物 / NPC 卡。 */
+function isTidySheetOpen(actor) {
+  const sheetClasses = [Coc7TidyInvestigatorSheet, Coc7TidyNpcSheet];
+  const isTidy = (app) => sheetClasses.some((SheetClass) => app instanceof SheetClass);
+
+  for (const app of Object.values(actor.apps ?? {})) {
+    if (isTidy(app)) return true;
+  }
+  for (const app of foundry.applications.instances?.values?.() ?? []) {
+    if (app?.document === actor && isTidy(app)) return true;
+  }
+  return false;
+}
 
 /** 模板辅助函数（以 c7t- 前缀避免与其它模块冲突） */
 function registerHelpers() {
@@ -58,6 +90,13 @@ function registerSettings() {
     config: true,
     type: Boolean,
     default: false,
+  });
+
+  game.settings.register(MODULE_ID, "weaponSkillMigration", {
+    scope: "world",
+    config: false,
+    type: Number,
+    default: 0,
   });
 
   game.settings.register(MODULE_ID, "defaultSkillSort", {

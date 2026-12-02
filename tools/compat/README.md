@@ -43,7 +43,7 @@ npm run compat:all   # 两个 lane 依次跑
 
 ```bash
 node compat/run.mjs --lane=v13 --headed          # 打开有头浏览器观察
-node compat/run.mjs --lane=v13 --only=investigator # 只跑某个场景（investigator / weapon / npc / growth / legacy …）
+node compat/run.mjs --lane=v13 --only=investigator # 只跑某个场景（investigator / weapon / weapon-skill / npc / growth / legacy …）
 node compat/run.mjs --lane=v13 --keep            # 跑完不关 Foundry，方便手动登录看
 ```
 
@@ -51,9 +51,10 @@ node compat/run.mjs --lane=v13 --keep            # 跑完不关 Foundry，方便
 
 ## 覆盖的用例
 
-- **investigator**：7.24 形状的技能（`system.value` 为空，值在 adjustments）在 Tidy 卡上显示 55 / 40；7 个 tab；系统默认卡 ↔ Tidy 来回切换后数据不变
+- **investigator**：7.24 形状的技能（`system.value` 为空，值在 adjustments）在 Tidy 卡上显示 55 / 40；7 个 tab；简表默认显示基础技能、工具栏可切换仅已投入；系统默认卡 ↔ Tidy 来回切换后数据不变
 - **skill-edit**：解锁后改技能成长点，值从 55 → 60
 - **weapon**：武器关联技能的百分比、`0/6` 弹药、装填按钮 → 6 发
+- **weapon-skill**：添加武器自动关联 / 补齐技能；带 CoC-ID 的武器、无技能引用的自制武器按名称推断、一次拖入多把时去重、空白武器默认格斗（斗殴）、中文全角技能名仍可投骰
 - **npc / npc-edit**：NPC 卡加载、技能显示、内联改值
 - **container**：容器卡与物品
 - **conditions**：切换「倒地 / 临时疯狂」并清空
@@ -64,7 +65,7 @@ node compat/run.mjs --lane=v13 --keep            # 跑完不关 Foundry，方便
 - **settings**：紧凑模式切换触发 `refreshSheets`（`foundry.applications.instances` 回退）
 - **npc-rolls**：每轮攻击公式 `@STR`；7.24 走 `parseCharacteristics` 回退
 - **san-link**：NPC 的 SAN 损失链接卡
-- **import-st**：基础 `.st` 导入（特性 / HP/MP/SAN/幸运 / 技能专长 / `+` 增量）
+- **import-st**：基础 `.st` 导入（特性 / HP/MP/SAN/幸运 / 技能专长 / `+` 增量 / 中文句号「。st」前缀）
 - **import-st-full**：用户提供的整段海豹骰 `.st`（重复别名、无分隔符、英文简写）→ 去重后导入并逐项断言
 - **import-st-conflict**：同一技能出现不同数值 → 提示“数值冲突”，不写入任何数据
 - **legacy**：只有 v13 跑；模拟旧角色 `system.value = 55`，打开 Tidy 显示 55，编辑后 60，并验证迁移

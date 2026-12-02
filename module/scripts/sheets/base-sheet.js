@@ -8,7 +8,7 @@ import {
   prepareIdentity,
   prepareResources,
 } from "../services/view-data.js";
-import { reloadWeapon, unloadWeapon } from "../compat.js";
+import { reloadWeapon, skillCheck, unloadWeapon } from "../compat.js";
 import { importSealDiceSt } from "../services/sealdice-import.js";
 
 const { ActorSheetV2 } = foundry.applications.sheets;
@@ -247,7 +247,7 @@ export class Coc7TidyBaseSheet extends HandlebarsApplicationMixin(ActorSheetV2) 
     const item = itemId ? this.document.items.get(itemId) : null;
     if (!item) return;
     if (typeof this.document.skillCheck !== "function") return warnMissingApi();
-    await this.document.skillCheck(item.name, event.shiftKey, { event });
+    await skillCheck(this.document, item, event.shiftKey, { event });
   }
 
   static async _onRollAttribute(event, target) {

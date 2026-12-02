@@ -182,7 +182,8 @@ export function parseSealDiceSt(input) {
   for (const rawLine of String(input ?? "").split(/\r?\n/)) {
     let line = rawLine.trim();
     if (!line) continue;
-    if (/^\.?st(?:\s|$)/i.test(line)) line = line.replace(/^\.?st\s*/i, "").trim();
+    // 兼容中文输入法打出的「。st」「．st」，以及英文句点「.st」
+    if (/^[.。．]?st(?:\s|$)/i.test(line)) line = line.replace(/^[.。．]?st\s*/i, "").trim();
     if (!line) continue;
     if (/^(show|clr|clear|del|help|export)\b/i.test(line)) {
       warnings.push(line);

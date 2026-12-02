@@ -240,13 +240,18 @@ async function clearActors(page) {
   await page.evaluate(async () => {
     // 先关掉角色卡：删除 Actor 时仍打开的 sheet 异步渲染会触发 Foundry 的
     // "Actor id does not exist" pageerror，属于测试清理竞态。
-    const apps = [...(foundry.applications.instances?.values?.() ?? [])];
+    // v13 没有 foundry.applications.instances，所以同时从 actor.apps 收集。
+    const apps = new Set(foundry.applications.instances?.values?.() ?? []);
+    for (const actor of game.actors) {
+      for (const app of Object.values(actor.apps ?? {})) apps.add(app);
+    }
     for (const app of apps) {
       if (app?.document?.documentName === "Actor") await app.close?.();
     }
     await new Promise((resolve) => setTimeout(resolve, 200));
     await Actor.deleteDocuments(game.actors.map((actor) => actor.id));
   });
+  await page.waitForTimeout(200);
 }
 
 async function createActor(page, payload) {
@@ -368,6 +373,18 @@ async function testInvestigator(page, lane, errors) {
           flags: { developement: true },
         },
       },
+      {
+        name: "话术",
+        type: "skill",
+        system: {
+          base: "5",
+          adjustments: { personal: 0, occupation: 0, archetype: 0, experiencePackage: 0, experience: 0 },
+          skillName: "话术",
+          specialization: "",
+          properties: {},
+          flags: { developement: false },
+        },
+      },
     ],
   });
 
@@ -404,7 +421,27 @@ async function testInvestigator(page, lane, errors) {
     "在两张卡之间来回切换不应修改技能数据",
   );
 
-  return { actorId, rows: rowsAgain, tabs, snapshotBefore, snapshotAfter: snapshotAgain };
+  // 简表默认显示基础技能（拖入图书馆 / 话术等未投入点数的技能也应可见），
+  // 工具栏可切换为只显示已投入。
+  await clickTab(page, "summary");
+  await page.waitForTimeout(300);
+  const allChips = await page.evaluate(() => [...document.querySelectorAll('section.tab[data-tab="summary"] .c7t-skillchip')]
+    .map((chip) => chip.textContent.replace(/\s+/g, " ").trim()));
+  assert(allChips.some((text) => text.includes("话术")), `简表默认应显示基础技能话术：${allChips.join(" | ")}`);
+  assert(allChips.some((text) => text.includes("图书馆使用")), `简表默认应显示基础技能图书馆使用：${allChips.join(" | ")}`);
+
+  const filterButton = page.locator('section.tab[data-tab="summary"] button[data-action="toggleSummaryInvested"]');
+  assert(await filterButton.count() === 1, "简表未显示「仅显示已投入」切换按钮");
+  await filterButton.click();
+  await page.waitForTimeout(300);
+  const investedChips = await page.evaluate(() => [...document.querySelectorAll('section.tab[data-tab="summary"] .c7t-skillchip')]
+    .map((chip) => chip.textContent.replace(/\s+/g, " ").trim()));
+  assert(!investedChips.some((text) => text.includes("话术")), `切换后不应再显示基础技能话术：${investedChips.join(" | ")}`);
+  assert(investedChips.some((text) => text.includes("侦查")), `切换后应保留已投入技能侦查：${investedChips.join(" | ")}`);
+  await filterButton.click();
+  await page.waitForTimeout(200);
+
+  return { actorId, rows: rowsAgain, tabs, snapshotBefore, snapshotAfter: snapshotAgain, allChips, investedChips };
 }
 
 async function testSkillEdit(page, actorId, errors) {
@@ -542,6 +579,220 @@ async function testWeapon(page, lane, errors) {
   });
   assert(ammo === 6, `装填后 ammo 应为 6，实际 ${ammo}`);
   return { ...weapon, ammoAfter: ammo };
+}
+
+/**
+ * 添加武器时自动关联 / 补齐技能。
+ * 覆盖：系统已关联时的幂等、空技能引用的名称推断、已有技能去重、空白武器的默认技能。
+ */
+async function testWeaponSkill(page, lane, errors) {
+  const weaponData = (name, skillCocid = "", properties = { rngd: true, shotgun: false }) => ({
+    name,
+    type: "weapon",
+    system: {
+      skill: { main: { id: "", name: skillCocid }, alternativ: { id: "", name: "" } },
+      bullets: 6,
+      ammo: 0,
+      usesPerRound: { normal: "1", max: "1" },
+      range: { normal: { value: "15", damage: "1D10" } },
+      properties,
+      malfunction: 100,
+    },
+  });
+
+  const waitLinked = (actorId) => page.waitForFunction((id) => {
+    const actor = game.actors.get(id);
+    const weapons = actor.items.filter((entry) => entry.type === "weapon");
+    return weapons.length > 0 && weapons.every((weapon) => {
+      const skillId = weapon.system?.skill?.main?.id;
+      return Boolean(skillId && actor.items.get(skillId)?.type === "skill");
+    });
+  }, actorId, { timeout: 20000 });
+
+  const readState = (actorId) => page.evaluate((id) => {
+    const actor = game.actors.get(id);
+    const weapons = actor.items.filter((entry) => entry.type === "weapon");
+    const skills = actor.items.filter((entry) => entry.type === "skill");
+    return {
+      weapons: weapons.map((weapon) => ({
+        id: weapon.id,
+        name: weapon.name,
+        main: { id: weapon.system?.skill?.main?.id ?? "", name: weapon.system?.skill?.main?.name ?? "" },
+      })),
+      skills: skills.map((skill) => ({
+        id: skill.id,
+        name: skill.name,
+        cocid: skill.flags?.CoC7?.cocidFlag?.id ?? "",
+      })),
+    };
+  }, actorId);
+
+  const addWeapon = (actorId, data) => page.evaluate(async ({ id, item }) => {
+    await game.actors.get(id).createEmbeddedDocuments("Item", [item]);
+  }, { id: actorId, item: data });
+
+  // 1. 带 CoC-ID 的武器：最终必须技能已建 / 已关联，且第二把不重复建技能
+  await clearActors(page);
+  const actorId = await page.evaluate(async () => (await Actor.create({ name: "E2E 武器技能", type: "character" })).id);
+  await openTidy(page, actorId);
+  await addWeapon(actorId, weaponData("测试左轮", "i.skill.firearms-handgun"));
+  await waitLinked(actorId);
+
+  const first = await readState(actorId);
+  assert(first.skills.length === 1, `应自动补齐 1 个技能，实际 ${first.skills.length}`);
+  assert(first.skills[0].cocid === "i.skill.firearms-handgun", `技能 CoC-ID 不正确：${first.skills[0].cocid}`);
+  assert(first.weapons[0].main.id === first.skills[0].id, "武器未写回技能 id");
+  assert(first.weapons[0].main.name === first.skills[0].name, `武器技能名未同步：${first.weapons[0].main.name}`);
+
+  await addWeapon(actorId, weaponData("测试左轮 2", "i.skill.firearms-handgun"));
+  await waitLinked(actorId);
+  const second = await readState(actorId);
+  assert(second.weapons.length === 2, `应有 2 把武器，实际 ${second.weapons.length}`);
+  assert(second.skills.length === 1, `同类武器不应重复创建技能，实际 ${second.skills.length}`);
+  assert(second.weapons.every((weapon) => weapon.main.id === second.skills[0].id), "第二把武器未关联到同一技能");
+
+  await clickTab(page, "summary");
+  await page.waitForTimeout(400);
+  const summaryRows = await page.evaluate(() => [...document.querySelectorAll('section.tab[data-tab="summary"] .c7t-table.weapons .c7t-row')]
+    .map((row) => ({
+      name: row.querySelector(".col-name")?.textContent?.trim() ?? "",
+      skill: row.querySelector(".col-skill")?.textContent?.trim() ?? "",
+    })));
+  assert(summaryRows.length === 2, `简表应显示 2 把武器，实际 ${summaryRows.length}`);
+  for (const row of summaryRows) {
+    assert(row.skill && row.skill !== "—", `简表武器「${row.name}」未显示技能值：${row.skill}`);
+  }
+
+  // 2. 无技能引用的自制武器：按名称 + 近战/远程推断（系统不会自动处理这一类）
+  const customActorId = await page.evaluate(async () => (await Actor.create({ name: "E2E 自制武器", type: "character" })).id);
+  await openTidy(page, customActorId);
+  // 一次性拖入多把：并发的补齐也必须去重
+  await page.evaluate(async ({ id, items }) => {
+    await game.actors.get(id).createEmbeddedDocuments("Item", items);
+  }, {
+    id: customActorId,
+    items: [
+      weaponData("Hunting Rifle", "", { rngd: true }),
+      weaponData("Hunting Rifle 2", "", { rngd: true }),
+      weaponData("Fire Axe", "", { rngd: false }),
+    ],
+  });
+  await waitLinked(customActorId);
+
+  const custom = await readState(customActorId);
+  assert(custom.weapons.length === 3, `应创建 3 把自制武器，实际 ${custom.weapons.length}`);
+  assert(custom.skills.length === 2, `同类型自制武器应复用技能，实际 ${custom.skills.length}`);
+  const rifle = custom.skills.find((skill) => skill.cocid === "i.skill.firearms-rifle-shotgun");
+  const axe = custom.skills.find((skill) => skill.cocid === "i.skill.fighting-axe");
+  assert(rifle, `步枪应推断为射击（步枪/霰弹枪）：${JSON.stringify(custom.skills)}`);
+  assert(axe, `斧头应推断为格斗（斧）：${JSON.stringify(custom.skills)}`);
+  for (const name of ["Hunting Rifle", "Hunting Rifle 2"]) {
+    const weapon = custom.weapons.find((entry) => entry.name === name);
+    assert(weapon?.main.id === rifle.id, `${name} 未关联到步枪技能`);
+  }
+  const axeWeapon = custom.weapons.find((weapon) => weapon.name === "Fire Axe");
+  assert(axeWeapon?.main.id === axe.id, "斧头未关联到推断技能");
+
+  // 3. 已有技能时复用，不重复创建
+  const existingActorId = await page.evaluate(async () => {
+    const actor = await Actor.create({ name: "E2E 自制武器 已有", type: "character" });
+    await actor.createEmbeddedDocuments("Item", [{
+      name: "我的步枪",
+      type: "skill",
+      flags: { CoC7: { cocidFlag: { id: "i.skill.firearms-rifle-shotgun" } } },
+      system: { skillName: "步枪/霰弹枪", specialization: "射击", properties: { firearm: true, special: true }, flags: {} },
+    }]);
+    return actor.id;
+  });
+  await openTidy(page, existingActorId);
+  await addWeapon(existingActorId, weaponData("Hunting Rifle 2", "", { rngd: true }));
+  await waitLinked(existingActorId);
+
+  const existing = await readState(existingActorId);
+  assert(existing.skills.length === 1, `已有技能时不应新建，实际 ${existing.skills.length}`);
+  assert(existing.weapons[0].main.id === existing.skills[0].id, "已有技能时未正确关联");
+
+  // 4. 空白武器（新增按钮）：默认关联格斗（斗殴）
+  await page.evaluate(async () => {
+    const apps = new Set(foundry.applications.instances?.values?.() ?? []);
+    for (const actor of game.actors) {
+      for (const app of Object.values(actor.apps ?? {})) apps.add(app);
+    }
+    for (const app of apps) {
+      if (app?.document?.documentName === "Actor") await app.close();
+    }
+  });
+  const emptyActorId = await page.evaluate(async () => (await Actor.create({ name: "E2E 空白武器", type: "character" })).id);
+  await openTidy(page, emptyActorId);
+  await page.evaluate(async (id) => {
+    const actor = game.actors.get(id);
+    await actor.update({ "system.flags.locked": false });
+    actor.sheet.render({ force: false });
+  }, emptyActorId);
+  await page.waitForTimeout(600);
+  await clickTab(page, "summary");
+
+  const addButton = page.locator('section.tab[data-tab="summary"] button[data-action="createItem"][data-type="weapon"]');
+  assert(await addButton.count() === 1, "简表未显示「新增武器」按钮");
+  await addButton.click({ modifiers: ["Shift"] });
+  await page.waitForFunction((id) => {
+    const actor = game.actors.get(id);
+    const weapon = actor.items.find((entry) => entry.type === "weapon");
+    const skillId = weapon?.system?.skill?.main?.id;
+    const skill = skillId ? actor.items.get(skillId) : null;
+    return Boolean(skill && skill.flags?.CoC7?.cocidFlag?.id === "i.skill.fighting-brawl");
+  }, emptyActorId, { timeout: 20000 });
+
+  const emptyState = await readState(emptyActorId);
+  assert(emptyState.weapons.length === 1, `空白武器创建失败，实际 ${emptyState.weapons.length}`);
+  assert(emptyState.skills.length === 1, `空白武器应关联 1 个默认技能，实际 ${emptyState.skills.length}`);
+  assert(emptyState.skills[0].cocid === "i.skill.fighting-brawl", `空白武器默认技能应为格斗（斗殴）：${emptyState.skills[0].cocid}`);
+  assert(emptyState.weapons[0].main.id === emptyState.skills[0].id, "空白武器未写回默认技能");
+
+  // 5. 中文全角括号技能名（「射击（手枪）」）单击仍需能发起检定
+  await page.evaluate(async () => {
+    const apps = new Set(foundry.applications.instances?.values?.() ?? []);
+    for (const actor of game.actors) {
+      for (const app of Object.values(actor.apps ?? {})) apps.add(app);
+    }
+    for (const app of apps) {
+      if (app?.document?.documentName === "Actor") await app.close();
+    }
+  });
+  const brokenSkillActorId = await page.evaluate(async () => {
+    const actor = await Actor.create({ name: "E2E 全角技能", type: "character" });
+    await actor.createEmbeddedDocuments("Item", [{
+      name: "射击（手枪）",
+      type: "skill",
+      flags: { CoC7: { cocidFlag: { id: "i.skill.firearms-handgun" } } },
+      system: {
+        base: "20",
+        adjustments: { personal: 0, occupation: 0, archetype: 0, experiencePackage: 0, experience: 0 },
+        skillName: "手枪",
+        specialization: "射击",
+        properties: { special: true, firearm: false },
+        flags: { developement: false },
+      },
+    }]);
+    return actor.id;
+  });
+  await openTidy(page, brokenSkillActorId);
+  await clickTab(page, "summary");
+  const brokenChip = page.locator('section.tab[data-tab="summary"] .c7t-skillchip').filter({ hasText: "射击（手枪）" });
+  assert(await brokenChip.count() === 1, "简表未显示全角括号技能名芯片");
+  const messagesBefore = await page.evaluate(() => game.messages.size);
+  await brokenChip.click({ modifiers: ["Shift"] });
+  await page.waitForTimeout(1800);
+  const messagesAfter = await page.evaluate(() => game.messages.size);
+  assert(messagesAfter > messagesBefore, `全角技能名单击后未生成检定消息：${messagesBefore} -> ${messagesAfter}`);
+
+  return {
+    first: first.skills,
+    summaryRows,
+    custom,
+    existingState: existing,
+    emptyState,
+  };
 }
 
 async function testNpc(page, lane, errors) {
@@ -806,7 +1057,7 @@ async function testImportSt(page, lane, errors) {
   // 第二次导入：+ 增量
   await page.locator('[data-action="importSt"]').first().click();
   await page.waitForSelector('textarea[name="st"]', { timeout: 10000 });
-  await page.fill('textarea[name="st"]', ".st 力量+5 侦查+5");
+  await page.fill('textarea[name="st"]', "。st 力量+5 侦查+5");
   const submitted2 = await page.evaluate(() => {
     const button = [...document.querySelectorAll('button')].find((entry) =>
       entry.dataset.action === "ok" || /^(导入|Import|OK|确定)$/i.test(entry.textContent.trim()),
@@ -1147,6 +1398,7 @@ async function runLane(laneId) {
       ["investigator", () => testInvestigator(page, lane, errors)],
       ["skill-edit", () => testSkillEdit(page, page.__actorId, errors)],
       ["weapon", () => testWeapon(page, lane, errors)],
+      ["weapon-skill", () => testWeaponSkill(page, lane, errors)],
       ["npc", () => testNpc(page, lane, errors)],
       ["npc-edit", () => testNpcEdit(page, lane, errors)],
       ["container", () => testContainer(page, lane, errors)],

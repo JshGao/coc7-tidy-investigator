@@ -100,17 +100,23 @@ export function prepareSkillView(actor, { sort = "value" } = {}) {
   };
 }
 
-/** 简表：六类「已投入技能」（战斗类显示全部） */
-export function prepareSummary(actor) {
+/**
+ * 简表：六类技能速查。
+ * 默认显示全部技能（基础技能用 is-base 芯片弱化）；onlyInvested 时只保留已投入点数的技能，
+ * 战斗技能始终保留，方便快速攻击。
+ */
+export function prepareSummary(actor, { onlyInvested = false } = {}) {
   const rows = actor.items.filter((item) => item.type === "skill").map(buildSkillRow);
   const categories = SKILL_CATEGORIES.map((category) => {
     const skills = rows
       .filter((row) => row.category === category.id)
-      .filter((row) => category.id === "combat" || row.invested)
+      .filter((row) => category.id === "combat" || !onlyInvested || row.invested)
       .sort((a, b) => b.value - a.value);
     return { id: category.id, label: category.label, skills, count: skills.length };
   });
-  const other = rows.filter((row) => row.category === "other" && row.invested).sort((a, b) => b.value - a.value);
+  const other = rows
+    .filter((row) => row.category === "other" && (!onlyInvested || row.invested))
+    .sort((a, b) => b.value - a.value);
   if (other.length) {
     categories.push({ id: "other", label: "C7TIDY.Category.Other", skills: other, count: other.length });
   }

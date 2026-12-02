@@ -2,6 +2,29 @@
 
 # Changelog
 
+## 0.9.5 — 2026-12-02
+
+Fixes for three reported issues: Summary skill visibility, the full-width `.st` prefix, and rolling skills with full-width names.
+
+- The Summary skill reference now shows **all** skills by default, including dragged skills with no points invested (Library Use, Fast Talk, …); base skills use dimmed chips. A new toolbar toggle switches between "Invested only" and "Show all"
+- `.st` import now accepts the full-width Chinese prefixes `。st` / `．st` as well as `.st`
+- Fixed auto-linked skills whose names use full-width parentheses (e.g. `射击（手枪）`) not opening a roll when clicked:
+  - Skill item names are normalized to the CoC7-parsable `Specialization (Skill)` format with ASCII parentheses
+  - Skill-chip rolls pass the item uuid on 8.16 and the CoC-ID on 7.24 instead of relying on name parsing
+  - `firearm` / `fighting` / `special` properties are filled from the CoCID
+- Added a one-time GM migration that fixes existing weapons' full-width / missing combat-property skills and syncs the weapon skill names
+- Tests: v13 20/20, v14 18/18; new assertions for the Summary default / invested-only toggle, full-width skill rolls and `。st` import
+
+## 0.9.4 — 2026-12-02
+
+Weapon skills are now linked automatically when a weapon is added to an Investigator / NPC / Creature sheet.
+
+- Existing skills: match by the weapon's `system.skill.main/alternativ` id, name or CoC-ID, then write the skill id back to the weapon. On 7.24 the system only writes the id; the weapon's skill name is now synced to the actor's skill name as well
+- Missing skills: create and link them from the CoC7 skills compendium (by CoC-ID or localized name). In Chinese games the cloned English skill name is localized (e.g. `Firearms (Handgun)` → `射击 (手枪)`) and `skillName` / `specialization` are updated
+- Blank / custom weapons: the Summary, NPC Combat and Possessions "Add weapon" buttons, and any custom weapon without a skill reference, infer a default from the weapon name and melee / ranged properties (handgun, rifle/shotgun, machine gun, submachine gun, bow/crossbow, thrown, axe, spear, whip, sword, chainsaw, brawl, …); the notification notes that it can be changed on the weapon sheet
+- The system's own weapon-skill linking runs first; this feature is a fallback / inference layer and never creates duplicate skills
+- Tests: new `weapon-skill` case in `tools/compat` (fill / reuse / custom-weapon inference / blank-weapon default); v13 20/20, v14 18/18
+
 ## 0.9.3 — 2026-11-23
 
 `.st` import now mirrors the SealDice `sealdice-core` `coc7.yaml` parser and alias table.

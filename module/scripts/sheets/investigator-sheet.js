@@ -23,6 +23,9 @@ import { Coc7TidyBaseSheet, warnMissingApi } from "./base-sheet.js";
  * CoC7 Tidy 调查员角色卡。
  */
 export class Coc7TidyInvestigatorSheet extends Coc7TidyBaseSheet {
+  /** 简表技能速查：是否只显示已投入点数的技能（默认显示全部） */
+  summaryOnlyInvested = false;
+
   /** @override */
   static DEFAULT_OPTIONS = {
     classes: ["coc7-tidy", "sheet", "actor", "investigator"],
@@ -35,6 +38,7 @@ export class Coc7TidyInvestigatorSheet extends Coc7TidyBaseSheet {
       resetDailySan: Coc7TidyInvestigatorSheet._onResetDailySan,
       toggleDevelopment: Coc7TidyInvestigatorSheet._onToggleDevelopment,
       toggleFavorite: Coc7TidyInvestigatorSheet._onToggleFavorite,
+      toggleSummaryInvested: Coc7TidyInvestigatorSheet._onToggleSummaryInvested,
       createBackgroundSlot: Coc7TidyInvestigatorSheet._onCreateBackgroundSlot,
       toggleKeyConnection: Coc7TidyInvestigatorSheet._onToggleKeyConnection,
       toggleActorFlag: Coc7TidyInvestigatorSheet._onToggleActorFlag,
@@ -81,7 +85,8 @@ export class Coc7TidyInvestigatorSheet extends Coc7TidyBaseSheet {
     context.sortByName = this.skillSort === "name";
     context.isCustomSort = this.skillSort === "custom";
     context.skillView = prepareSkillView(actor, { sort: this.skillSort });
-    context.summary = prepareSummary(actor);
+    context.summaryOnlyInvested = this.summaryOnlyInvested;
+    context.summary = prepareSummary(actor, { onlyInvested: this.summaryOnlyInvested });
     context.weapons = prepareWeapons(actor);
     context.possessions = preparePossessions(actor);
     for (const group of context.possessions.groups) group.collapsed = this.collapsedGroups.has(group.type);
@@ -618,6 +623,13 @@ export class Coc7TidyInvestigatorSheet extends Coc7TidyBaseSheet {
     const exists = current.some((entry) => entry.id === itemId);
     const next = exists ? current.filter((entry) => entry.id !== itemId) : [...current, { id: itemId }];
     await this.document.setFlag(MODULE_ID, "favorites", next);
+  }
+
+  /** 切换简表技能速查：显示全部 / 仅显示已投入 */
+  static _onToggleSummaryInvested(event) {
+    event.preventDefault();
+    this.summaryOnlyInvested = !this.summaryOnlyInvested;
+    this.render();
   }
 
   static async _onCreateBackgroundSlot(event, target) {

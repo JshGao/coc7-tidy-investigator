@@ -253,6 +253,41 @@ export async function migrateLegacySkills(actor, { preferOccupation = false } = 
   );
 }
 
+/** 「射击（手枪）」/「射击 (手枪)」→ 专长与技能名；无括号时整名即 skillName。 */
+export function splitSkillName(name) {
+  const raw = String(name ?? "").trim();
+  const match = raw.match(/^(.+?)\s*[（(](.+?)[）)]\s*$/);
+  if (!match) return { specialization: "", skillName: raw };
+  return { specialization: match[1].trim(), skillName: match[2].trim() };
+}
+
+/**
+ * 技能的规范名称：CoC7 的 guessNameParts 只解析 ASCII 括号与「专长 (技能名)」格式。
+ * 中文 CoCID 标签里的「射击（手枪）」是展示名，不能直接当技能 item 名用。
+ */
+export function canonicalSkillName(name) {
+  const parts = splitSkillName(name);
+  return parts.specialization ? `${parts.specialization} (${parts.skillName})` : parts.skillName;
+}
+
+/**
+ * 技能检定标识：8.16 的 getItemOrAdd 支持 uuid，直接用 uuid 最稳；
+ * 7.24 只认名字 / CoCID，传入规范化的名字，避免全角括号让 guessNameParts 解析失败。
+ */
+export function skillCheckIdentifier(item) {
+  if (!item) return "";
+  const cocid = String(item.flags?.CoC7?.cocidFlag?.id ?? "").trim();
+  if (systemMajorVersion() >= 8) return item.uuid ?? cocid ?? item.name ?? "";
+  // 7.24 的 getItemOrAdd 支持 CoCID；没有 CoCID 时退回规范化的名字。
+  return cocid || canonicalSkillName(item.name) || item.name;
+}
+
+/** 技能检定，按系统版本选择 name / uuid。 */
+export async function skillCheck(actor, item, fastForward = false, options = {}) {
+  if (!actor || !item || typeof actor.skillCheck !== "function") return;
+  return actor.skillCheck(skillCheckIdentifier(item), fastForward, options);
+}
+
 /**
  * 武器关联技能。
  * 8.16 有 system.skillMain / skillAlternative getter；

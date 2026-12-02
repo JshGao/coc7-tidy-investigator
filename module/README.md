@@ -6,12 +6,16 @@ Tidy 5e Sheets-style character sheets for **Call of Cthulhu 7e** on **Foundry VT
 **Investigator** + **NPC / Creature** + **Container** sheets.
 Opt-in registration — the system's default sheets are never replaced. Pure Handlebars + CSS, no build dependencies.
 
-**Current version: 0.9.3**
+**Current version: 0.9.5**
 
 - Foundry VTT: `>= 13.351` (verified on 13.351 and 14.369)
 - CoC7: `>= 7.24` (verified on 7.24 and 8.16)
 
-**What's new in 0.9.3**: `.st` import now uses the SealDice CoC7 alias table, supports concatenated/full-width input, deduplicates aliases, rejects conflicting values, and creates missing skills from the CoC7 compendium.
+**What's new in 0.9.5**: the Summary shows all skills by default with an invested-only toggle; `.st` import accepts the full-width `。st` prefix; auto-linked weapon skills with full-width parentheses now roll correctly, with a one-time migration.
+
+**0.9.4**: weapon skills are linked automatically when a weapon is added. Existing skills are matched by id / name / CoC-ID; missing skills are created from the CoC7 compendium (localized in Chinese). Blank or custom weapons infer a default from their name and melee / ranged properties, which can be changed on the weapon sheet.
+
+**0.9.3**: `.st` import now uses the SealDice CoC7 alias table, supports concatenated/full-width input, deduplicates aliases, rejects conflicting values, and creates missing skills from the CoC7 compendium.
 
 **0.9.2**: Foundry 13.351 / CoC7 7.24 compatibility. Skill values, base values, weapon-linked skill values and credit rating now read from the version-appropriate place (`item.value` / `rawValue` on 7.24, `system.value` on 8.16); growth uses item ids on 7.24 and uuids on 8.16; books, money, mythos flags, ammo helpers and condition clearing have 7.24 fallbacks. A two-lane Playwright matrix (`tools/compat`) covers 13.351 + 7.24 and 14.369 + 8.16.
 
@@ -27,7 +31,7 @@ locally bundled OFL typefaces (Cinzel, EB Garamond, Roboto Condensed).
 - Seven tabs: Skills / Summary / Possessions / Background / Growth / Notes (GM) / Effects
 - Skills: search, three-way sorting, specialization groups, favorites, inline occupation / interest / development points in edit mode, drag reordering
 - Import: paste SealDice `.st` data (characteristics, HP/MP/SAN/Luck and skills; aliases and specializations; duplicate aliases are deduplicated and conflicting values are rejected; missing skills are created from the CoC7 skills compendium) from the banner import button
-- Summary: weapon quick reference + attack / roll damage / reload / unload + six categories of invested skill chips
+- Summary: weapon quick reference + attack / roll damage / reload / unload + six categories of skill chips (all by default, invested-only toggle); adding a weapon links its skill and fills in missing skills automatically
 - Possessions: collapsible sections, drag reordering, item quantity editing, context menu
 - Background: seven backstory cards + multi-select key connections + backstory + encounters
 - Growth: Develop all, per-check records, editable module-name groups, manual value editing, undo
@@ -38,7 +42,7 @@ locally bundled OFL typefaces (Cinzel, EB Garamond, Roboto Condensed).
 
 - Banner: type / occupation info, HP/MP/SAN/Luck (empty values hidden), DB / Build / MOV / Armor, eight shield badges (missing values show `—`), condition chips
 - Six tabs: Combat (default) / Skills / Inventory / Description / Keeper (GM) / Effects
-- Combat: attacks per round (rollable), SAN loss (native system link card), armor notes, weapon table (attack / roll damage / reload / unload / shotgun range bands, with bullets / magazine in the ammo column), special abilities quick reference, movement modes (primary MOV plus extra movement add/remove)
+- Combat: attacks per round (rollable), SAN loss (native system link card), armor notes, weapon table (attack / roll damage / reload / unload / shotgun range bands, with bullets / magazine in the ammo column; added weapons auto-link / fill in their skill), special abilities quick reference, movement modes (primary MOV plus extra movement add/remove)
 - Skills: search, three-way sorting, specialization groups, inline current value; no growth / occupation / interest split
 - Inventory: armor / books / spells / talents / items / statuses sections, collapsing, drag reordering, quantity editing; no money strip
 - Description: type / occupation / age / organization + `personalDescription` rich text
@@ -104,7 +108,7 @@ see `assets/fonts/licenses/`.
 
 *Tidy-style investigator, NPC/creature and container sheets for Call of Cthulhu 7e on Foundry VTT 13.351+ / 14.369.*
 
-**当前版本：0.9.3**
+**当前版本：0.9.5**
 
 仿 **Tidy 5e Sheets** 风格的 CoC7 角色卡：**调查员卡** + **生物 / NPC 卡** + **容器卡**，可选注册、不替换系统默认卡。
 纯 Handlebars + CSS，无构建依赖。
@@ -114,6 +118,10 @@ see `assets/fonts/licenses/`.
 
 - Foundry VTT：`>= 13.351`（13.351 / 14.369 验证）
 - CoC7：`>= 7.24`（7.24 / 8.16 验证）
+
+**0.9.5 更新**：简表默认显示全部技能，新增「仅显示已投入」切换；`.st` 导入兼容中文句号「。st」；修复自动关联技能因全角括号无法检定，并补一次性迁移。
+
+**0.9.4 更新**：添加武器时自动关联技能。已有技能按 id / 名称 / CoC-ID 匹配；缺失技能从 CoC7 技能包补齐（中文环境自动改成中文技能名）。空白 / 自制武器按名称与近战·远程属性推断默认技能，可在武器卡中修改。
 
 **0.9.3 更新**：`.st` 导入对齐海豹骰 CoC7 别名表，支持无空格连写 / 全角符号 / 别名去重，数值冲突会拒绝整次导入，缺失技能从 CoC7 技能包创建。
 
@@ -127,7 +135,7 @@ see `assets/fonts/licenses/`.
 - 七个标签页：技能 / 简表 / 物品 / 背景 / 成长 / 笔记（GM）/ 效果
 - 技能：搜索、三态排序、专长分组、收藏、编辑态职业/兴趣/成长点内联编辑、拖拽排序
 - 导入：横幅「导入 .st」按钮，粘贴海豹骰 `.st` 数据（特性、HP/MP/SAN/幸运、技能；支持别名/专长，重复别名自动去重，数值冲突会拒绝导入；缺失技能会自动从 CoC7 技能包创建）
-- 简表：武器速查 + 攻击/掷伤害/装填/卸弹 + 六类已投入技能芯片
+- 简表：武器速查 + 攻击/掷伤害/装填/卸弹 + 六类技能芯片（默认全部 / 可切换仅已投入）；添加武器时自动关联 / 补齐对应技能
 - 物品：分节折叠、拖拽排序、道具数量编辑、右键菜单
 - 背景：七要素卡片 + 关键链接多选 + 背景故事 + 遭遇记录
 - 成长：一键成长、逐条记录、可编辑模组名分组、手动改值、撤销
@@ -138,7 +146,7 @@ see `assets/fonts/licenses/`.
 
 - 横幅：类型 / 职业信息、HP/MP/SAN/幸运（空值自动隐藏）、DB/体格/MOV/护甲、八枚盾形特性徽章（缺值显示 `—`）
 - 六个标签页：战斗（默认）/ 技能 / 物品 / 描述 / 守秘（GM）/ 效果
-- 战斗：每轮攻击次数（可掷）、SAN 损失（生成系统原生链接卡）、护甲备注、武器表（攻击/掷伤害/装填/卸弹/霰弹枪分档，弹药列显示当前子弹/弹容量）、特殊能力速查、移动方式（主 MOV + 额外移动增删）
+- 战斗：每轮攻击次数（可掷）、SAN 损失（生成系统原生链接卡）、护甲备注、武器表（攻击/掷伤害/装填/卸弹/霰弹枪分档，弹药列显示当前子弹/弹容量；添加武器时同样自动关联 / 补齐技能）、特殊能力速查、移动方式（主 MOV + 额外移动增删）
 - 技能：搜索、三态排序、专长分组、当前值内联编辑；无成长/职业/兴趣拆分
 - 物品：护甲/书籍/法术/天赋/道具/状态分节，折叠、拖拽、数量编辑；无货币条
 - 描述：类型/职业/年龄/组织 + personalDescription 富文本
